@@ -22,7 +22,7 @@ class ParserApplicationTests {
     @Test
     void testParallelFilterReturnsResult() {
         // Проверка работы метода фильтрации (вызов не должен падать)
-        var result = service.filterProductsInParallel(10000L);
+        var result = service.filterProductsInParallel(10000L, true);
         assertNotNull(result);
     }
 }

@@ -1,9 +1,12 @@
 package ru.local.parser.service;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import ru.local.parser.config.ParserProperties;
 import ru.local.parser.dto.ProductDto;
 import ru.local.parser.entity.Product;
@@ -12,6 +15,7 @@ import ru.local.parser.repository.ProductRepository;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.stream.Collectors;
@@ -24,17 +28,18 @@ public class PriceParserService {
     private final ProductRepository repository;
     private final ParserProperties props;
     private final FileStorageService fileStorage;
+    private final MeterRegistry meterRegistry;
 
     @Qualifier("parserExecutor")
     private final ExecutorService executor;
 
     public List<ProductDto> parseCatalog(String catalogUrl) {
         log.info("[API] Старт парсинга каталога");
+
+        Timer.Sample sample = Timer.start(meterRegistry);
+
         try {
             List<String> urls = parser.extractProductLinks(catalogUrl);
-            log.info("[API] Найдено ссылок на товары: {}", urls.size());
-
-            if (urls.isEmpty()) return List.of();
 
             List<CompletableFuture<ProductDto>> futures = urls.stream()
                     .map(url -> CompletableFuture.supplyAsync(() -> safeParse(url), executor))
@@ -42,22 +47,50 @@ public class PriceParserService {
 
             CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
 
-            return futures.stream()
+            List<ProductDto> parsedDtos = futures.stream()
                     .map(CompletableFuture::join)
-                    .peek(dto -> {
-                        if (dto.getError() == null) {
-                            fileStorage.saveToFileAsync(dto);
-                            if (repository.findByUrl(dto.getUrl()).isEmpty()) {
-                                repository.save(dto.toEntity());
-                            }
-                        }
-                    })
-                    .collect(Collectors.toList());
+                    .toList();
+
+            saveProducts(parsedDtos);
+
+            return parsedDtos;
 
         } catch (Exception e) {
             log.error("[API] Ошибка: {}", e.getMessage());
             throw new RuntimeException(e);
+        } finally {
+            sample.stop(meterRegistry.timer("parser.catalog.duration"));
         }
+    }
+
+    @Transactional
+    protected void saveProducts(List<ProductDto> parsedDtos) {
+        long successCount = parsedDtos.stream().filter(dto -> dto.getError() == null).count();
+        long errorCount = parsedDtos.size() - successCount;
+
+        meterRegistry.counter("parser.products.success").increment(successCount);
+        meterRegistry.counter("parser.products.errors").increment(errorCount);
+
+        List<ProductDto> successfulDtos = parsedDtos.stream()
+                .filter(dto -> dto.getError() == null)
+                .toList();
+
+        Set<String> existingUrls = repository.findAll().stream()
+                .map(Product::getUrl)
+                .collect(Collectors.toSet());
+
+        List<Product> newProducts = successfulDtos.stream()
+                .filter(dto -> !existingUrls.contains(dto.getUrl()))
+                .map(ProductDto::toEntity)
+                .toList();
+
+        if (!newProducts.isEmpty()) {
+            repository.saveAll(newProducts); // Пакетное сохранение
+            meterRegistry.counter("parser.db.saved").increment(newProducts.size());
+            log.info("[DB] Сохранено новых товаров: {}", newProducts.size());
+        }
+
+        successfulDtos.forEach(fileStorage::saveToFileAsync);
     }
 
     private ProductDto safeParse(String url) {
@@ -69,14 +102,12 @@ public class PriceParserService {
         }
     }
 
-    // Фильтрация с использованием Parallel Stream
     public List<Product> filterProductsInParallel(Long minPrice, boolean sortDescending) {
         List<Product> allProducts = repository.findAll();
 
         var stream = allProducts.parallelStream()
                 .filter(p -> p.getPrice() != null && p.getPrice() >= minPrice);
 
-        // Сортировка
         if (sortDescending) {
             stream = stream.sorted(Comparator.comparing(Product::getPrice).reversed());
         } else {

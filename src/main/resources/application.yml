@@ -18,6 +18,24 @@ spring:
     hibernate.ddl-auto: update
     open-in-view: false
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus, threaddump, httpserverrequests
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: price-parser
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+
 logging:
   level:
     ru.local.parser: INFO

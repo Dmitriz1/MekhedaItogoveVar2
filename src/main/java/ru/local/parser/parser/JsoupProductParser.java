@@ -1,5 +1,6 @@
 package ru.local.parser.parser;
 
+import io.micrometer.observation.annotation.Observed;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
@@ -19,11 +20,9 @@ public class JsoupProductParser {
     private final ParserProperties props;
     private final RestTemplate restTemplate;
 
+    @Observed(name = "parser.extract-links", contextualName = "extracting product links")
     public List<String> extractProductLinks(String catalogUrl) {
-        // Скачиваем HTML через RestTemplate
         String html = restTemplate.getForObject(catalogUrl, String.class);
-
-        // Парсим скачанный HTML через Jsoup
         Document doc = Jsoup.parse(html != null ? html : "", catalogUrl);
 
         return doc.select(props.getSelectors().getProductCardLink()).stream()
@@ -33,6 +32,7 @@ public class JsoupProductParser {
                 .toList();
     }
 
+    @Observed(name = "parser.parse-product", contextualName = "parsing single product")
     public ProductDto parseProduct(String url) {
         String html = restTemplate.getForObject(url, String.class);
         Document doc = Jsoup.parse(html != null ? html : "", url);
