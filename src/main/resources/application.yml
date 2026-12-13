@@ -1,7 +1,16 @@
+server:
+  port: 8080
+
 parser:
   threads: 8
+  executor-queue-capacity: 500
+  connect-timeout-ms: 5000
   timeout-ms: 10000
   polite-delay-ms: 300
+  scheduled-filter:
+    enabled: false
+    initial-delay-ms: 10000
+    fixed-delay-ms: 60000
   user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"
   selectors:
     product-card-link: "a[href*='/katalog/noutbuki-i-netbuki/']"
@@ -12,20 +21,36 @@ parser:
     date: "time[datetime], meta[property='article:published_time']"
 
 spring:
+  application:
+    name: price-parser
   datasource:
     url: jdbc:h2:mem:prices;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
   jpa:
-    hibernate.ddl-auto: update
     open-in-view: false
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
 
 management:
   endpoints:
     web:
       exposure:
-        include: health, info, metrics, prometheus, threaddump, httpserverrequests
+        include: health,info,metrics,prometheus,threaddump,heapdump
   endpoint:
     health:
-      show-details: always
+      show-details: when_authorized
   metrics:
     tags:
       application: price-parser
@@ -37,5 +62,7 @@ management:
       endpoint: http://localhost:4318/v1/traces
 
 logging:
+  pattern:
+    level: "%5p [${spring.application.name:price-parser},%X{traceId:-},%X{spanId:-}]"
   level:
     ru.local.parser: INFO

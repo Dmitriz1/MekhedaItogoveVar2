@@ -25,19 +25,17 @@ public class ParseController {
         return priceParserService.parseCatalog(req.getUrls().get(0));
     }
 
-    // Демонстрация Критерия 2 (Простые потоки)
     @PostMapping("/parse-simple-thread")
     public String parseSimple(@RequestBody @Valid ParseRequest req) {
         simpleThreadService.parseWithSimpleThreads(req.getUrls().get(0));
-        return "Запущен простой поток (Runnable) для парсинга";
+        return "Задача парсинга добавлена в ограниченный executor";
     }
 
-    // Демонстрация Критерия 4 (Parallel Stream + H2)
     @GetMapping("/answer/filter")
     public List<Product> filter(
             @RequestParam Long minPrice,
             @RequestParam(defaultValue = "false") boolean sortDesc) {
-        return priceParserService.filterProductsInParallel(minPrice, sortDesc);
+        return priceParserService.filterProductsByPrice(minPrice, sortDesc);
     }
 
     @GetMapping({"/products", "/answer"})

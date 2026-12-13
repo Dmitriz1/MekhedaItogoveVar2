@@ -15,14 +15,12 @@ class ParserApplicationTests {
 
     @Test
     void contextLoads() {
-        // Проверка, что контекст Spring поднимается
         assertNotNull(service);
     }
 
     @Test
-    void testParallelFilterReturnsResult() {
-        // Проверка работы метода фильтрации (вызов не должен падать)
-        var result = service.filterProductsInParallel(10000L, true);
+    void testDatabaseFilterReturnsResult() {
+        var result = service.filterProductsByPrice(10000L, true);
         assertNotNull(result);
     }
 }
